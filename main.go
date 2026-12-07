@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Store struct {
@@ -45,8 +46,13 @@ func handleConnection(conn net.Conn, store *Store) {
 
 	scanner := bufio.NewScanner(conn)
 	writer := bufio.NewWriter(conn)
-
+conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	for scanner.Scan() {
+
+err:=conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+if err !=nil{
+log.Printf("set deadline: %v", err)
+}
 		line := strings.TrimSpace(scanner.Text())
 		parts := strings.SplitN(line, " ", 3)
 
@@ -76,6 +82,9 @@ func handleConnection(conn net.Conn, store *Store) {
 			return
 		}
 	}
+if err := scanner.Err(); err != nil {
+    log.Printf("connection %s closed: %v", conn.RemoteAddr(), err)
+}
 }
 
 func main() {
