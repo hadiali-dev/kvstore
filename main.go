@@ -46,8 +46,24 @@ func (s *Store) del(key string) (bool, error) {
 	delete(s.data, key)
 	return true, nil
 }
+type Command struct{
+Name string
+Key string
+Value string
+}
 
+func parse(line string) (Command, bool) {
+	parts := strings.SplitN(strings.TrimSpace(line), " ", 3)
+	name := strings.ToUpper(parts[0])
 
+	switch {
+	case name == "SET" && len(parts) == 3:
+		return Command{Name: name, Key: parts[1], Value: parts[2]}, true
+	case (name == "GET" || name == "DEL") && len(parts) == 2:
+		return Command{Name: name, Key: parts[1]}, true
+	}
+	return Command{}, false
+}
 
 
 func (s *Store) save(parts []string) (error) {
