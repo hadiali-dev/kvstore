@@ -15,6 +15,7 @@ const timeout=30
 const maxLine = 4096 
 const maxKeys=1000
 var ErrStoreFull = errors.New("store full")
+
 type Store struct {
 	mu   sync.RWMutex
 	data map[string]string
@@ -32,6 +33,22 @@ func (s *Store) get(key string) (string, bool) {
 	value, ok := s.data[key]
 	return value, ok
 }
+func (s *Store) del(key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.data[key]; !ok {
+		return false, nil // nothing to delete, nothing to log
+	}
+	if _, err := s.file.WriteString("DEL " + key + "\n"); err != nil {
+		return false, err // log failed → leave the map alone
+	}
+	delete(s.data, key)
+	return true, nil
+}
+
+
+
 
 func (s *Store) save(parts []string) (error) {
 
@@ -66,33 +83,40 @@ log.Printf("set deadline: %v", err)
 		parts := strings.SplitN(line, " ", 3)
 
 		if len(parts) >= 3 && strings.EqualFold(parts[0], "SET") {
-		
-	
-		
-			saved:=store.save(parts)
-			if saved!=nil{
- 				if errors.Is(saved, ErrStoreFull) {
-        			fmt.Fprintln(writer, "ERR store full")
-				}
-			fmt.Fprintln(writer, "something went wrong plaese try again")
-			}else{
-			fmt.Fprintln(writer, "OK")}
-			
+    if err := store.save(parts); err != nil {
+        if errors.Is(err, ErrStoreFull) {
+            fmt.Fprintln(writer, "ERR store full")
+        } else {
+            log.Printf("save failed: %v", err)
+            fmt.Fprintln(writer, "ERR could not save")
+        }
+    } else {
+        fmt.Fprintln(writer, "OK")
+    }
+} else if len(parts) == 2 && strings.EqualFold(parts[0], "GET") {
+    value, ok := store.get(parts[1])
+    if ok {
+        fmt.Fprintln(writer, value)
+    } else {
+        fmt.Fprintln(writer, "(nil)")
+    }
+} else if len(parts) == 2 && strings.EqualFold(parts[0], "DEL") {
+    existed, err := store.del(parts[1])
+    if err != nil {
+        log.Printf("delete failed: %v", err)
+        fmt.Fprintln(writer, "ERR could not delete")
+    } else if existed {
+        fmt.Fprintln(writer, "1")
+    } else {
+        fmt.Fprintln(writer, "0")
+    }
+} else {
+    fmt.Fprintln(writer, "Use: SET key value, GET key or DEL key")
+}
 
-		} else if len(parts) == 2 && strings.EqualFold(parts[0], "GET") {
-			value, ok := store.get(parts[1])
-			if ok {
-				fmt.Fprintln(writer, value)
-			} else {
-				fmt.Fprintln(writer, "(nil)")
-			}
-		} else {
-			fmt.Fprintln(writer, "Use: SET key value or GET key")
-		}
-
-		if err := writer.Flush(); err != nil {
-			return
-		}
+if err := writer.Flush(); err != nil {   // once, outside the chain
+    return
+}
 	}
 if err := scanner.Err(); err != nil {
 		  if errors.Is(err, bufio.ErrTooLong) {
@@ -130,6 +154,8 @@ func main() {
 		parts := strings.SplitN(line, " ", 3)
 		if len(parts) >= 3 && strings.EqualFold(parts[0], "SET") {
 			store.set(parts[1], parts[2])
+		}else if len(parts)>=2 && strings.EqualFold(parts[0], "DEL"){
+		delete(store.data,parts[1])
 		}
 	}
 	if err := os.Truncate("data.log", length); err != nil {
